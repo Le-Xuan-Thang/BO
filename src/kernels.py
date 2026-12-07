@@ -1,3 +1,4 @@
+# TODO (fix): unused import, delete the line below
 from sys import displayhook
 
 import numpy as np
@@ -27,8 +28,13 @@ def kernel_matrix(X1, X2, length_scale=1.0, signal_variance=1.0):
     # evaluate all pairs
     for i in range(n1):
         for j in range(n2):
+            # TODO (optimize, later): remove the two for loops, use
+            #   scipy.spatial.distance.cdist(X1, X2, "sqeuclidean")
             K[i, j] = rbf_kernel(
-                X1[i, :], X2[j, :], length_scale=1.0, signal_variance=1.0
+                X1[i, :],
+                X2[j, :],
+                length_scale=length_scale,
+                signal_variance=signal_variance,
             )
 
     return K

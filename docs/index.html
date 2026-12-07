@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tìm hiểu Bayesian Optimization</title>
+<style>
+  :root { --bg:#fbfbf9; --fg:#1d2127; --muted:#626a75; --card:#fff; --line:#dfe1e4;
+          --accent:#2f5fd0; --bo:#2f5fd0; --gd:#d9622b; --pso:#168a62; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161a; --fg:#e5e7ea; --muted:#9aa2ad; --card:#1c1f25; --line:#333842;
+            --accent:#7ba0ff; --bo:#7ba0ff; --gd:#ff9461; --pso:#4fcf9f; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.65 system-ui, sans-serif; }
+  main { max-width:900px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:2rem; line-height:1.2; margin:0 0 8px; }
+  h2 { font-size:1.35rem; margin:52px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  h3 { font-size:1.05rem; margin:24px 0 6px; }
+  p, ul, ol { margin:10px 0; }
+  .muted { color:var(--muted); }
+  nav a { display:inline-block; margin:0 14px 4px 0; color:var(--accent); text-decoration:none; }
+  code, pre { font-family:ui-monospace, monospace; font-size:.9em; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; overflow-x:auto; }
+  .eq { background:var(--card); border-left:3px solid var(--accent); padding:10px 16px; margin:12px 0;
+        font-family:"Cambria Math", "STIX Two Math", Georgia, serif; overflow-x:auto; white-space:nowrap; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin:16px 0; }
+  .tbl { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:.92rem; font-variant-numeric:tabular-nums; }
+  th, td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; }
+  td.best { font-weight:700; color:var(--accent); }
+  canvas { width:100%; height:auto; display:block; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; margin-bottom:10px; font-size:.92rem; }
+  button, select { font:inherit; padding:4px 12px; border-radius:6px; border:1px solid var(--line);
+                   background:var(--bg); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--bg); }
+  .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  @media (max-width:640px) { .grid3 { grid-template-columns:1fr; } }
+  .grid3 b { font-size:.9rem; }
+  details { margin:8px 0; } summary { cursor:pointer; }
+  img { max-width:100%; background:#fff; border-radius:8px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Tìm hiểu Bayesian Optimization</h1>
+<p class="muted">Bài toán xuyên suốt: tìm x làm nhỏ nhất f(x) = Σ x<sub>i</sub><sup>2</sup>. Đáp án đã biết (x = 0, f = 0) nên dễ kiểm tra thuật toán đúng hay sai.</p>
+<nav>
+  <a href="#s1">1. Vấn đề</a><a href="#s2">2. Vòng lặp</a><a href="#s3">3. Gaussian Process</a>
+  <a href="#s4">4. Acquisition</a><a href="#s5">5. Demo 1D</a><a href="#s6">6. So sánh GD, PSO</a>
+  <a href="#s7">7. Số liệu</a><a href="#s8">8. Tự code</a><a href="#s9">9. Tự kiểm tra</a>
+</nav>
+
+<h2 id="s1">1. Bayesian Optimization giải quyết vấn đề gì?</h2>
+<p>Giả sử mỗi lần tính f(x) rất đắt: một mô phỏng phần tử hữu hạn chạy 2 giờ, một lần huấn luyện mạng nơ-ron, một thí nghiệm thật. Khi đó:</p>
+<ul>
+  <li>Chỉ được gọi f vài chục đến vài trăm lần.</li>
+  <li>Không có công thức, không có đạo hàm: f là <b>hộp đen</b> (black-box).</li>
+  <li>f có thể có nhiều cực trị địa phương và có nhiễu.</li>
+</ul>
+<p>Ý tưởng của BO: <b>bỏ thêm công tính toán để chọn điểm thử cho khéo</b>, đổi lại số lần gọi f ít đi. BO dựng một mô hình rẻ mô phỏng f từ các điểm đã thử, rồi dùng mô hình đó để quyết định thử ở đâu tiếp theo.</p>
+<p class="muted">Σx² thực ra rất rẻ và rất dễ. Ta dùng nó để <i>học và kiểm tra code</i>, không phải vì nó cần đến BO.</p>
+
+<h2 id="s2">2. Vòng lặp BO</h2>
+<pre>1. Lấy mẫu ban đầu: vài điểm ngẫu nhiên, tính y = f(x)
+2. Lặp đến khi hết ngân sách:
+     a. Fit Gaussian Process lên dữ liệu (X, y)      -> dự đoán μ(x), σ(x)     (rẻ)
+     b. Tìm x làm lớn nhất acquisition function      -> x_next                 (rẻ)
+     c. Tính y_next = f(x_next)                                                 (ĐẮT)
+     d. Thêm (x_next, y_next) vào dữ liệu
+3. Trả về điểm tốt nhất đã thử</pre>
+<p>Hai thành phần cần hiểu: <b>surrogate model</b> (mục 3) và <b>acquisition function</b> (mục 4).</p>
+
+<h2 id="s3">3. Gaussian Process: đoán giá trị kèm độ không chắc chắn</h2>
+<p>GP không chỉ trả lời "f(x) khoảng bao nhiêu" mà còn "tôi chắc đến mức nào". Giả định cốt lõi: <b>hai điểm gần nhau thì có giá trị gần nhau</b>. Kernel đo mức "gần" đó.</p>
+<h3>Kernel RBF</h3>
+<div class="eq">k(x, x′) = σ<sub>f</sub><sup>2</sup> · exp( −‖x − x′‖<sup>2</sup> / (2ℓ<sup>2</sup>) )</div>
+<ul>
+  <li><b>ℓ (length scale)</b>: ảnh hưởng của một điểm lan xa bao nhiêu. ℓ nhỏ thì đường dự đoán gồ ghề, ℓ lớn thì trơn.</li>
+  <li><b>σ<sub>f</sub><sup>2</sup> (signal variance)</b>: biên độ dao động của hàm.</li>
+</ul>
+<h3>Dự đoán tại điểm mới x*</h3>
+<p>Gọi K là ma trận covariance giữa n điểm đã thử, k* là covariance giữa x* và các điểm đó, σ<sub>n</sub><sup>2</sup> là nhiễu:</p>
+<div class="eq">μ(x*) = k*<sup>T</sup> (K + σ<sub>n</sub><sup>2</sup>I)<sup>−1</sup> y<br>
+σ<sup>2</sup>(x*) = k(x*, x*) − k*<sup>T</sup> (K + σ<sub>n</sub><sup>2</sup>I)<sup>−1</sup> k*</div>
+<p>Không tính ma trận nghịch đảo trực tiếp. Dùng Cholesky K = LL<sup>T</sup> rồi giải hai hệ tam giác (Rasmussen &amp; Williams, Algorithm 2.1).</p>
+<p><b>Hai việc bắt buộc:</b> đưa X về [0, 1] và chuẩn hóa y về trung bình 0, độ lệch chuẩn 1. Với x ∈ [−100, 100], y lên tới hàng chục nghìn, trong khi GP mặc định giả sử y cỡ 1.</p>
+
+<h2 id="s4">4. Acquisition function: thử ở đâu tiếp theo?</h2>
+<p>Có hai động cơ kéo về hai phía:</p>
+<ul>
+  <li><b>Exploitation</b> (khai thác): thử nơi μ thấp, tức gần chỗ đã tốt.</li>
+  <li><b>Exploration</b> (khám phá): thử nơi σ lớn, tức chỗ chưa biết.</li>
+</ul>
+<h3>Expected Improvement (EI), cho bài toán tìm nhỏ nhất</h3>
+<div class="eq">I = f<sub>best</sub> − μ(x) − ξ, &nbsp; z = I / σ(x)<br>EI(x) = I · Φ(z) + σ(x) · φ(z)</div>
+<p>Φ, φ là hàm phân phối tích lũy và hàm mật độ của phân phối chuẩn. Số hạng đầu thưởng cho khai thác, số hạng sau thưởng cho khám phá. ξ lớn thì khám phá nhiều hơn.</p>
+<div class="tbl"><table>
+  <tr><th>Tên</th><th>Công thức</th><th>Đặc điểm</th></tr>
+  <tr><td>EI</td><td>như trên (chọn lớn nhất)</td><td>Lựa chọn mặc định tốt</td></tr>
+  <tr><td>LCB</td><td>μ − κσ (chọn nhỏ nhất)</td><td>Đơn giản; κ điều khiển mức khám phá</td></tr>
+  <tr><td>PI</td><td>Φ(z) (chọn lớn nhất)</td><td>Chỉ quan tâm xác suất cải thiện, dễ quanh quẩn một chỗ</td></tr>
+</table></div>
+
+<h2 id="s5">5. Demo 1D: f(x) = x²</h2>
+<p>Bấm <b>Một bước BO</b> và quan sát: đường đứt là hàm thật (thuật toán không được thấy), đường liền là μ, vùng mờ là μ ± 2σ. Khung dưới là acquisition; vạch dọc là điểm sẽ thử tiếp theo. Có thể bấm lên đồ thị để tự thêm điểm.</p>
+<div class="card">
+  <div class="controls">
+    <button class="primary" id="d1step">Một bước BO</button>
+    <button id="d1reset">Đặt lại</button>
+    <label>Acquisition <select id="d1acq"><option value="ei">EI</option><option value="lcb">LCB</option></select></label>
+    <label>ℓ <input type="range" id="d1ls" min="0.3" max="5" step="0.1" value="2"> <span id="d1lsv"></span></label>
+    <label><span id="d1pl">ξ</span> <input type="range" id="d1p" min="0" max="1" step="0.01" value="0.01"> <span id="d1pv"></span></label>
+  </div>
+  <canvas id="d1" width="860" height="430"></canvas>
+  <div id="d1info" class="muted"></div>
+</div>
+<p><b>Thử nghiệm:</b> (a) đặt ℓ = 0.3 rồi ℓ = 5, vùng mờ thay đổi thế nào? (b) tăng ξ lên 1, điểm được chọn có đi xa hơn không? (c) với LCB, kéo thanh κ về 0, chuyện gì xảy ra?</p>
+
+<h2 id="s6">6. So sánh với Gradient Descent và PSO</h2>
+<div class="tbl"><table>
+  <tr><th></th><th style="color:var(--bo)">Bayesian Optimization</th><th style="color:var(--gd)">Gradient Descent</th><th style="color:var(--pso)">PSO</th></tr>
+  <tr><th>Cách đi</th><td>Mô hình hóa f rồi chọn điểm đáng thử nhất</td><td>x ← x − η∇f(x)</td><td>Bầy hạt bay theo điểm tốt của riêng mình và của cả bầy</td></tr>
+  <tr><th>Cần đạo hàm</th><td>Không</td><td>Có (hoặc xấp xỉ, tốn d+1 lần gọi mỗi bước)</td><td>Không</td></tr>
+  <tr><th>Dùng lại lịch sử</th><td>Toàn bộ</td><td>Chỉ điểm hiện tại</td><td>pbest, gbest</td></tr>
+  <tr><th>Tìm toàn cục</th><td>Có</td><td>Không, phụ thuộc điểm xuất phát</td><td>Có</td></tr>
+  <tr><th>Số lần gọi f điển hình</th><td>10¹ – 10²</td><td>Tùy bài toán và số chiều</td><td>10³ – 10⁵</td></tr>
+  <tr><th>Chi phí riêng của thuật toán</th><td>Cao (GP là O(n³))</td><td>Rất thấp</td><td>Thấp</td></tr>
+  <tr><th>Nên dùng khi</th><td>f đắt, d nhỏ (≲ 20)</td><td>f trơn, có đạo hàm</td><td>f rẻ, gồ ghề</td></tr>
+</table></div>
+
+<h3>Demo 2D: cùng một ngân sách gọi hàm</h3>
+<p>Mỗi chấm là một lần gọi f. Nền sáng là giá trị thấp, dấu + là nghiệm đúng. Đổi sang <b>Rastrigin</b> (rất nhiều cực trị địa phương) để thấy khác biệt rõ hơn, và bấm "Seed mới" vài lần vì một lần chạy chưa nói lên điều gì.</p>
+<div class="card">
+  <div class="controls">
+    <button class="primary" id="d2play">Chạy lại</button>
+    <button id="d2seed">Seed mới</button>
+    <label>Hàm <select id="d2fn"><option value="sphere">Σx² (sphere)</option><option value="rastrigin">Rastrigin</option></select></label>
+    <label>Số lần gọi <input type="range" id="d2n" min="1" max="60" value="60"> <span id="d2nv"></span></label>
+  </div>
+  <div class="grid3">
+    <div><b style="color:var(--bo)">BO</b> <span id="v0" class="muted"></span><canvas id="c0" width="260" height="260"></canvas></div>
+    <div><b style="color:var(--gd)">Gradient Descent</b> <span id="v1" class="muted"></span><canvas id="c1" width="260" height="260"></canvas></div>
+    <div><b style="color:var(--pso)">PSO</b> <span id="v2" class="muted"></span><canvas id="c2" width="260" height="260"></canvas></div>
+  </div>
+  <p class="muted">Giá trị tốt nhất theo số lần gọi f (thang log):</p>
+  <canvas id="conv" width="860" height="240"></canvas>
+</div>
+
+<h2 id="s7">7. Số liệu đo được trên Σx²</h2>
+<p>Từ <code>examples/compare.py</code>: x ∈ [−100, 100]<sup>d</sup>, trung vị của 10 seed, giá trị tốt nhất sau <b>100 lần gọi f</b> (càng nhỏ càng tốt).</p>
+<div class="tbl"><table>
+  <tr><th>d</th><th>BO (code tham khảo)</th><th>BO (thư viện)</th><th>Gradient Descent</th><th>PSO</th><th>Random Search</th></tr>
+  <tr><td>2</td><td>1.9e-3</td><td>1.8e-3</td><td class="best">1.3e-9</td><td>3.6</td><td>9.1e+1</td></tr>
+  <tr><td>5</td><td>2.2</td><td>2.6e-1</td><td class="best">1.5e-3</td><td>3.9e+2</td><td>2.8e+3</td></tr>
+  <tr><td>10</td><td>5.8e+1</td><td class="best">2.5</td><td>3.8</td><td>4.5e+3</td><td>1.2e+4</td></tr>
+  <tr><td>30</td><td>2.6e+3</td><td class="best">1.0e+3</td><td>4.9e+3</td><td>4.7e+4</td><td>5.6e+4</td></tr>
+</table></div>
+<p>Cột "thư viện" là <code>bayesian-optimization</code> (EI, ξ = 0), đo bằng <code>examples/verify.py</code>. Hình dưới chỉ vẽ code tham khảo.</p>
+<p><img src="convergence.png" alt="Đường hội tụ của BO, Gradient Descent, PSO, Random Search với d = 2, 5, 10, 30"></p>
+<h3>Đọc bảng này thế nào</h3>
+<ul>
+  <li><b>GD thắng ở d nhỏ, và đó là điều đương nhiên.</b> Σx² lồi, trơn, một cực tiểu: trường hợp lý tưởng cho GD. Có đạo hàm giải tích và η = 0.5 thì GD tới đích trong một bước. Đừng dùng BO khi bài toán như thế.</li>
+  <li><b>BO tiến rất nhanh lúc đầu.</b> Ở d = 2, sau 20 lần gọi BO đạt 3e-2, GD đạt 16, PSO đạt 627. Sau đó BO chậm lại, còn GD tiếp tục chính xác hơn.</li>
+  <li><b>PSO cần nhiều lần gọi hơn</b> mức 100 được cấp ở đây.</li>
+  <li><b>Cách cài đặt BO ảnh hưởng rất lớn.</b> Cùng là BO, thư viện tốt hơn code tham khảo khoảng 3 đến 20 lần khi d ≥ 5, và nhỉnh hơn GD ở d = 10. Ở d = 30, code tham khảo mà bỏ các ứng viên sinh quanh điểm tốt nhất thì chỉ đạt khoảng 4e+4. Cách tìm cực đại của acquisition là phần rất đáng đầu tư.</li>
+  <li><b>Một tham số nhỏ có thể phá kết quả.</b> Với ξ = 0.01 (tính theo độ lệch chuẩn của y), BO ở d = 2 chững lại ở 0.85 thay vì 1.9e-3. Lý do: y có độ lệch chuẩn hàng nghìn, nên "mức cải thiện tối thiểu" đòi hỏi trở nên quá lớn khi đã gần đáy.</li>
+</ul>
+
+<h2 id="s8">8. Tự code BO trong <code>src/</code></h2>
+<p>Khung code đã có sẵn, các chỗ cần viết đánh dấu <code>TODO</code>. Làm theo thứ tự, mỗi bước chạy được test rồi mới sang bước sau.</p>
+<div class="tbl"><table>
+  <tr><th>Bước</th><th>File</th><th>Việc cần làm</th><th>Đạt khi</th></tr>
+  <tr><td>1</td><td><code>kernels.py</code></td><td>Đã có RBF. Xóa import thừa; thử vector hóa bằng <code>cdist</code></td><td><code>uv run python src/kernels.py</code> không lỗi</td></tr>
+  <tr><td>2</td><td><code>sampling.py</code></td><td>Thêm tham số <code>seed</code> (hiện đang dùng d làm seed)</td><td>Đổi seed thì X đổi</td></tr>
+  <tr><td>3</td><td><code>gp.py</code></td><td>Viết <code>fit</code> và <code>predict</code></td><td><code>uv run python src/gp.py</code>: sai lệch với sklearn gần 0</td></tr>
+  <tr><td>4</td><td><code>acquisition.py</code></td><td>Viết EI và <code>propose_next_point</code></td><td><code>uv run python src/acquisition.py</code> qua assert</td></tr>
+  <tr><td>5</td><td><code>main.py</code></td><td>Viết vòng lặp BO, vẽ đường hội tụ</td><td>Tốt hơn random search</td></tr>
+</table></div>
+<p><b>Lời khuyên:</b> đặt <code>d = 2</code> trong <code>main.py</code> trước (hiện là 30). d = 30 với 100 lần gọi là bài khó cho BO, rất khó biết code sai hay do thuật toán. Chạy đúng rồi mới tăng d.</p>
+
+<h2 id="s9">9. Tự kiểm tra</h2>
+<details><summary>Tại điểm đã quan sát (không nhiễu), σ(x) bằng bao nhiêu? EI bằng bao nhiêu?</summary>
+<p>σ ≈ 0, μ bằng giá trị đã đo ≥ f<sub>best</sub>, nên EI ≈ 0. Vì vậy BO không thử lại điểm cũ.</p></details>
+<details><summary>Rất xa mọi dữ liệu, μ và σ tiến về đâu?</summary>
+<p>μ về trung bình của y (prior), σ về σ<sub>f</sub>.</p></details>
+<details><summary>Vì sao tối ưu acquisition bằng random search được, còn f thì không?</summary>
+<p>Acquisition chỉ tốn vài phép tính ma trận, thử hàng nghìn điểm vẫn rẻ.</p></details>
+<details><summary>Vì sao BO khó khi d lớn?</summary>
+<p>Không gian quá rộng, các điểm đều xa nhau, σ gần như lớn như nhau khắp nơi nên GP không còn chỉ đường được.</p></details>
+
+<h3>Đọc thêm</h3>
+<ul>
+  <li>Rasmussen &amp; Williams, <i>Gaussian Processes for Machine Learning</i>, chương 2 và 5.</li>
+  <li>Frazier (2018), <i>A Tutorial on Bayesian Optimization</i>, arXiv:1807.02811.</li>
+  <li>Garnett (2023), <i>Bayesian Optimization</i>, Cambridge University Press.</li>
+  <li>Bước tiếp theo: tối ưu ℓ bằng log marginal likelihood, kernel Matérn 5/2, thư viện BoTorch.</li>
+</ul>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+/* ---------- Math: GP and acquisition ---------- */
+function rbf(a, b, ls) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2;
+  return Math.exp(-s / (2 * ls * ls));
+}
+function cholesky(A) {
+  const n = A.length, L = A.map(() => new Float64Array(n));
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j <= i; j++) {
+      let s = A[i][j];
+      for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k];
+      L[i][j] = i === j ? Math.sqrt(Math.max(s, 1e-10)) : s / L[j][j];
+    }
+  return L;
+}
+function solveL(L, b) {            // L v = b
+  const v = new Float64Array(b.length);
+  for (let i = 0; i < b.length; i++) {
+    let s = b[i];
+    for (let k = 0; k < i; k++) s -= L[i][k] * v[k];
+    v[i] = s / L[i][i];
+  }
+  return v;
+}
+function solveLT(L, b) {           // L^T v = b
+  const n = b.length, v = new Float64Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    let s = b[i];
+    for (let k = i + 1; k < n; k++) s -= L[k][i] * v[k];
+    v[i] = s / L[i][i];
+  }
+  return v;
+}
+function fitGP(X, y, ls) {
+  const n = y.length;
+  const mean = y.reduce((a, b) => a + b, 0) / n;
+  const std = Math.sqrt(y.reduce((a, b) => a + (b - mean) ** 2, 0) / n) || 1;
+  const z = y.map(v => (v - mean) / std);
+  const L = cholesky(X.map((a, i) => X.map((b, j) => rbf(a, b, ls) + (i === j ? 1e-6 : 0))));
+  const alpha = solveLT(L, solveL(L, z));
+  let lml = 0;                     // log marginal likelihood (constant dropped)
+  for (let i = 0; i < n; i++) lml -= 0.5 * z[i] * alpha[i] + Math.log(L[i][i]);
+  return {
+    lml, mean, std,
+    predict(x) {
+      const k = X.map(a => rbf(a, x, ls));
+      const v = solveL(L, k);
+      let mu = 0, q = 0;
+      for (let i = 0; i < n; i++) { mu += k[i] * alpha[i]; q += v[i] * v[i]; }
+      return [mu * std + mean, Math.sqrt(Math.max(1 - q, 1e-12)) * std];
+    }
+  };
+}
+const pdf = z => Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+function cdf(z) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const p = pdf(z) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z > 0 ? 1 - p : p;
+}
+function ei(mu, sigma, best, xi) {
+  const I = best - mu - xi, z = I / sigma;
+  return Math.max(I * cdf(z) + sigma * pdf(z), 0);
+}
+
+/* ---------- Demo 1D ---------- */
+let D1 = [];
+const f1 = x => x * x;
+const GRID = Array.from({length: 401}, (_, i) => -5 + i / 40);
+function d1State() {
+  const ls = +$("d1ls").value, p = +$("d1p").value, kind = $("d1acq").value;
+  const gp = fitGP(D1.map(x => [x]), D1.map(f1), ls);
+  const best = Math.min(...D1.map(f1));
+  const pred = GRID.map(x => gp.predict([x]));
+  // ξ is in units of std(y)
+  const acq = pred.map(([m, s]) => kind === "ei" ? ei(m, s, best, p * gp.std) : -(m - p * s));
+  let k = 0;
+  acq.forEach((a, i) => { if (a > acq[k]) k = i; });
+  return {pred, acq, next: GRID[k], best};
+}
+function d1Draw() {
+  const c = $("d1"), g = c.getContext("2d"), W = c.width, H = c.height;
+  const {pred, acq, next, best} = d1State();
+  const topH = 290, yMin = -10, yMax = 32;
+  const px = x => 10 + (x + 5) / 10 * (W - 20);
+  const py = y => topH - (y - yMin) / (yMax - yMin) * (topH - 10);
+  const path = (ys, map) => ys.forEach((y, i) => g[i ? "lineTo" : "moveTo"](px(GRID[i]), map(y)));
+  g.clearRect(0, 0, W, H);
+  g.save(); g.beginPath(); g.rect(0, 0, W, topH); g.clip();
+  g.globalAlpha = 0.18; g.fillStyle = css("--bo"); g.beginPath();
+  path(pred.map(([m, s]) => m + 2 * s), py);
+  for (let i = GRID.length - 1; i >= 0; i--) g.lineTo(px(GRID[i]), py(pred[i][0] - 2 * pred[i][1]));
+  g.fill(); g.globalAlpha = 1;
+  g.lineWidth = 1.5; g.setLineDash([6, 5]); g.strokeStyle = css("--muted");
+  g.beginPath(); path(GRID.map(f1), py); g.stroke(); g.setLineDash([]);
+  g.lineWidth = 2.5; g.strokeStyle = css("--bo");
+  g.beginPath(); path(pred.map(p => p[0]), py); g.stroke();
+  g.fillStyle = css("--fg");
+  D1.forEach(x => { g.beginPath(); g.arc(px(x), py(f1(x)), 5, 0, 7); g.fill(); });
+  g.restore();
+  const lo = Math.min(...acq), hi = Math.max(...acq);
+  g.strokeStyle = css("--pso"); g.beginPath();
+  path(acq, a => H - 8 - (a - lo) / (hi - lo || 1) * (H - topH - 32)); g.stroke();
+  g.strokeStyle = css("--gd"); g.beginPath(); g.moveTo(px(next), 10); g.lineTo(px(next), H - 8); g.stroke();
+  g.fillStyle = css("--muted"); g.font = "13px system-ui";
+  g.fillText("acquisition", 12, topH + 16);
+  $("d1info").textContent = `Đã gọi f ${D1.length} lần. Tốt nhất: ${best.toExponential(2)}. Điểm tiếp theo: x = ${next.toFixed(3)}`;
+  $("d1lsv").textContent = (+$("d1ls").value).toFixed(1);
+  $("d1pv").textContent = (+$("d1p").value).toFixed(2);
+}
+const d1Reset = () => { D1 = [-4.2, -2.5, 3.6]; d1Draw(); };
+const d1Add = x => { if (D1.every(a => Math.abs(a - x) > 1e-3) && D1.length < 40) D1.push(x); d1Draw(); };
+$("d1step").onclick = () => d1Add(d1State().next);
+$("d1reset").onclick = d1Reset;
+$("d1ls").oninput = $("d1p").oninput = d1Draw;
+$("d1acq").onchange = () => {
+  const lcb = $("d1acq").value === "lcb";
+  $("d1pl").textContent = lcb ? "κ" : "ξ";
+  $("d1p").max = lcb ? 5 : 1;
+  $("d1p").value = lcb ? 2 : 0.01;
+  d1Draw();
+};
+$("d1").onclick = e => {
+  const r = $("d1").getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width * 860 - 10) / 840 * 10 - 5;
+  d1Add(Math.max(-5, Math.min(5, x)));
+};
+
+/* ---------- Demo 2D ---------- */
+const FN = {
+  sphere: {f: ([a, b]) => a * a + b * b, lr: 0.2},
+  rastrigin: {f: ([a, b]) => 20 + a * a - 10 * Math.cos(2 * Math.PI * a) + b * b - 10 * Math.cos(2 * Math.PI * b), lr: 0.002}
+};
+const BUDGET = 60;
+let seed = 1, runs = [], timer = null;
+
+function rng(s) {                    // mulberry32
+  return () => {
+    s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const clip = v => Math.max(-5, Math.min(5, v));
+
+function runBO(f, R) {
+  const toX = u => u.map(v => -5 + 10 * v);
+  const U = [], y = [];
+  const add = u => { U.push(u); y.push(f(toX(u))); };
+  for (let i = 0; i < 6; i++) add([R(), R()]);
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R());
+  while (y.length < BUDGET) {
+    let gp = null;
+    for (const ls of [0.05, 0.1, 0.2, 0.35, 0.6]) {
+      const m = fitGP(U, y, ls);
+      if (!gp || m.lml > gp.lml) gp = m;
+    }
+    const best = Math.min(...y), ub = U[y.indexOf(best)];
+    let top = -1, next = null;
+    for (let i = 0; i < 900; i++) {
+      const u = i < 500 ? [R(), R()] : ub.map(v => Math.max(0, Math.min(1, v + 0.03 * gauss())));
+      const [mu, s] = gp.predict(u);
+      const a = ei(mu, s, best, 0);
+      if (a > top) { top = a; next = u; }
+    }
+    add(next);
+  }
+  return U.map(toX);
+}
+function runGD(f, R, lr) {
+  let x = [-5 + 10 * R(), -5 + 10 * R()];
+  const pts = [], h = 1e-4;
+  while (pts.length < BUDGET) {
+    const probes = [x, [x[0] + h, x[1]], [x[0], x[1] + h]];
+    pts.push(...probes);
+    const [y0, y1, y2] = probes.map(f);
+    x = [clip(x[0] - lr * (y1 - y0) / h), clip(x[1] - lr * (y2 - y0) / h)];
+  }
+  return pts.slice(0, BUDGET);
+}
+function runPSO(f, R) {
+  const n = 6, pts = [];
+  const P = Array.from({length: n}, () => {
+    const x = [-5 + 10 * R(), -5 + 10 * R()];
+    pts.push(x);
+    return {x, v: [2 * R() - 1, 2 * R() - 1], best: x, cost: f(x)};
+  });
+  while (pts.length < BUDGET) {
+    const g = P.reduce((a, b) => a.cost < b.cost ? a : b).best;
+    for (const p of P) {
+      p.v = p.v.map((v, i) => 0.7 * v + 1.5 * R() * (p.best[i] - p.x[i]) + 1.5 * R() * (g[i] - p.x[i]));
+      p.x = p.x.map((x, i) => clip(x + p.v[i]));
+      pts.push(p.x);
+      const c = f(p.x);
+      if (c < p.cost) { p.cost = c; p.best = p.x; }
+    }
+  }
+  return pts.slice(0, BUDGET);
+}
+function compute() {
+  const {f, lr} = FN[$("d2fn").value];
+  runs = [runBO(f, rng(seed)), runGD(f, rng(seed + 100), lr), runPSO(f, rng(seed + 200))].map(pts => {
+    let b = Infinity;
+    return {pts, best: pts.map(p => b = Math.min(b, f(p)))};
+  });
+  // render the background once
+  const bg = document.createElement("canvas");
+  bg.width = bg.height = 260;
+  const g = bg.getContext("2d"), max = f([4.5, 4.5]) * 1.1;
+  for (let i = 0; i < 130; i++)
+    for (let j = 0; j < 130; j++) {
+      const v = Math.min(f([-5 + (i + .5) / 13, 5 - (j + .5) / 13]) / max, 1);
+      g.fillStyle = `hsl(220 30% ${86 - 62 * Math.sqrt(v)}%)`;
+      g.fillRect(i * 2, j * 2, 2, 2);
+    }
+  compute.bg = bg;
+}
+function draw(n) {
+  const colors = ["#2f5fd0", "#d9622b", "#168a62"];
+  runs.forEach((r, k) => {
+    const g = $("c" + k).getContext("2d");
+    g.drawImage(compute.bg, 0, 0);
+    g.strokeStyle = "#111"; g.lineWidth = 2; g.beginPath();
+    g.moveTo(123, 130); g.lineTo(137, 130); g.moveTo(130, 123); g.lineTo(130, 137); g.stroke();
+    for (let i = 0; i < n; i++) {
+      const [a, b] = r.pts[i];
+      g.beginPath(); g.arc((a + 5) * 26, (5 - b) * 26, i === n - 1 ? 6 : 3.5, 0, 7);
+      g.fillStyle = colors[k]; g.fill();
+      g.strokeStyle = "#fff"; g.lineWidth = 1; g.stroke();
+    }
+    $("v" + k).textContent = "tốt nhất " + r.best[n - 1].toExponential(1);
+  });
+  const c = $("conv"), g = c.getContext("2d"), W = c.width, H = c.height;
+  const logs = runs.flatMap(r => r.best).map(v => Math.log10(Math.max(v, 1e-10)));
+  const lo = Math.floor(Math.min(...logs)), hi = Math.ceil(Math.max(...logs));
+  const px = i => 52 + i / (BUDGET - 1) * (W - 62);
+  const py = v => 10 + (hi - Math.log10(Math.max(v, 1e-10))) / (hi - lo || 1) * (H - 34);
+  g.clearRect(0, 0, W, H);
+  g.font = "12px system-ui"; g.fillStyle = css("--muted"); g.strokeStyle = css("--line"); g.lineWidth = 1;
+  const step = Math.max(1, Math.ceil((hi - lo) / 6));
+  for (let e = lo; e <= hi; e += step) {
+    const y = py(10 ** e);
+    g.beginPath(); g.moveTo(52, y); g.lineTo(W - 10, y); g.stroke();
+    g.fillText("1e" + e, 8, y + 4);
+  }
+  for (const i of [1, 10, 20, 30, 40, 50, 60]) g.fillText(i, px(i - 1) - 6, H - 6);
+  runs.forEach((r, k) => {
+    g.strokeStyle = css(["--bo", "--gd", "--pso"][k]); g.lineWidth = 2.5; g.beginPath();
+    for (let i = 0; i < n; i++) g[i ? "lineTo" : "moveTo"](px(i), py(r.best[i]));
+    g.stroke();
+  });
+  $("d2n").value = n;
+  $("d2nv").textContent = n;
+}
+function play() {
+  clearInterval(timer);
+  let n = 1;
+  draw(n);
+  timer = setInterval(() => { draw(++n); if (n >= BUDGET) clearInterval(timer); }, 120);
+}
+$("d2play").onclick = play;
+$("d2seed").onclick = () => { seed++; compute(); play(); };
+$("d2fn").onchange = () => { compute(); play(); };
+$("d2n").oninput = () => { clearInterval(timer); draw(+$("d2n").value); };
+
+d1Reset();
+compute();
+draw(BUDGET);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { d1Draw(); draw(+$("d2n").value); });
+</script>
+</body>
+</html>
