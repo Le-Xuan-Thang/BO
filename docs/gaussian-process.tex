@@ -1,0 +1,66 @@
+\documentclass[a4paper, 11pt]{article}
+
+%% Layout
+% \usepackage[a4paper, margin=2.5cm]{geometry}
+% Different on each side
+\usepackage[a4paper, top=2.5cm, bottom=2.5cm, left=3cm, right=2cm]{geometry}
+
+\usepackage[T1]{fontenc}         % correct hyphenation and copyable accented text
+\usepackage{lmodern}             % sharper Latin Modern font
+\usepackage{amsmath, amssymb}    % math
+\usepackage{graphicx}            % \includegraphics
+\usepackage{hyperref}            % clickable links and references
+\usepackage{tikz}
+
+\title{Gaussian Process}
+\author{Thang Le}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Gaussian distribution}
+Gaussian distribution, called Normal distribution, is a continuous probability distributions that describes how the possible value of random variable are distributed.
+
+Let consider an example:
+
+\begin{equation}
+	X \sim \mathcal{N}(\mu, \sigma^2)
+\end{equation}
+
+Where $X$ is random variable, $\mathcal{N}$ denotes Gaussian distribution, $\mu$ represents mean of variables, $\sigma$ depicts standard deviation. An example of normal distribution showed in Fig.~\ref{fig:standard-normal-distribution}.
+
+\begin{figure}[h]
+  \centering
+  \begin{tikzpicture}[
+      x=1.5cm, y=10cm,                      % 1 unit in x = 1.5 cm, 1 unit in y = 10 cm
+      declare function={gauss(\x,\m,\s) = 1/(\s*sqrt(2*pi))*exp(-((\x-\m)^2)/(2*\s^2));}
+    ]
+    % Shaded area within one standard deviation
+    \fill[blue!20, domain=-1:1, samples=100]
+      (-1,0) -- plot (\x, {gauss(\x,0,1)}) -- (1,0) -- cycle;
+
+    % Axes
+    \draw[->] (-4,0) -- (4.3,0) node[right] {$x$};
+    \draw[->] (-4,0) -- (-4,0.47) node[above] {$p(x)$};
+
+    % Curve
+    \draw[thick, blue, domain=-4:4, samples=200] plot (\x, {gauss(\x,0,1)});
+
+    % Mean line and label
+    \draw[dashed] (0,0) -- (0,{gauss(0,0,1)});
+    \node[fill=blue!20] at (0,0.15) {68.3\%};
+
+    % x tick labels
+    \foreach \k/\lab in {-3/-3\sigma, -2/-2\sigma, -1/-\sigma, 0/\mu, 1/\sigma, 2/2\sigma, 3/3\sigma}
+      \draw (\k,0) -- (\k,-0.01) node[below] {$\lab$};
+
+    % y ticks
+    \foreach \v in {0.1,0.2,0.3,0.4}
+      \draw (-4,\v) -- (-4.07,\v) node[left] {\small $\v$};
+  \end{tikzpicture}
+  \caption{Standard normal distribution}
+  \label{fig:standard-normal-distribution}
+\end{figure}
+
+\end{document}
