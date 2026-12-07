@@ -28,7 +28,7 @@ Let consider an example:
 	X \sim \mathcal{N}(\mu, \sigma^2)
 \end{equation}
 
-Where $X$ is random variable, $\mathcal{N}$ denotes Gaussian distribution, $\mu$ represents mean of variables, $\sigma$ depicts standard deviation. An example of normal distribution showed in Fig.~\ref{fig:standard-normal-distribution}.
+Where $X$ is random variable, $\mathcal{N}$ denotes Gaussian distribution, $\mu$ represents mean of variables, $\sigma$ depicts standard deviation, $\sigma^2$ show variance. An example of normal distribution showed in Fig.~\ref{fig:standard-normal-distribution}.
 
 \begin{figure}[h]
   \centering
@@ -37,7 +37,7 @@ Where $X$ is random variable, $\mathcal{N}$ denotes Gaussian distribution, $\mu$
       declare function={gauss(\x,\m,\s) = 1/(\s*sqrt(2*pi))*exp(-((\x-\m)^2)/(2*\s^2));}
     ]
     % Shaded area within one standard deviation
-    \fill[blue!20, domain=-1:1, samples=100]
+    \fill[blue!10, domain=-1:1, samples=100]
       (-1,0) -- plot (\x, {gauss(\x,0,1)}) -- (1,0) -- cycle;
 
     % Axes
@@ -63,4 +63,6 @@ Where $X$ is random variable, $\mathcal{N}$ denotes Gaussian distribution, $\mu$
   \label{fig:standard-normal-distribution}
 \end{figure}
 
+Consider an example: if we have $X \sim \mathcal{N}(10,0.2^2)$
+This means that; $\mu = 10; \sigma = 0.2; \sigma^2=0.04$
 \end{document}
