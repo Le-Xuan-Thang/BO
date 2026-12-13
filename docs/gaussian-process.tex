@@ -8,9 +8,30 @@
 \usepackage[T1]{fontenc}         % correct hyphenation and copyable accented text
 \usepackage{lmodern}             % sharper Latin Modern font
 \usepackage{amsmath, amssymb}    % math
+\usepackage{bm}                  % bold math symbols for vectors and matrices: \bm{x}, \bm{\Sigma}
 \usepackage{graphicx}            % \includegraphics
-\usepackage{hyperref}            % clickable links and references
 \usepackage{tikz}
+\usepackage{hyperref}            % clickable links and references (load last)
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue}
+
+% Interactive HTML companion (same folder as this file).
+% "run:" makes the PDF viewer open the file with the default app (the browser).
+\newcommand{\companion}{gaussian-process.html}
+\newcommand{\interactive}[1]{\href{run:./\companion}{#1}}
+
+% Contours of a 2D Gaussian with mu = 0, sigma_1 = sigma_2 = 1 (used in Fig. 2 and Fig. 3).
+% #1 = rho. Ellipses at Mahalanobis distance 1 and 2; axes along the eigenvectors (rotated 45 deg).
+\newcommand{\contours}[1]{%
+	\foreach \c/\shade in {2/8, 1/22}
+		\filldraw[blue!\shade, draw=blue, rotate=45]
+			(0,0) ellipse ({\c*sqrt(1+#1)} and {\c*sqrt(1-#1)});
+	\draw[->] (-3,0) -- (3.2,0) node[right] {$x_1$};
+	\draw[->] (0,-3) -- (0,3.2) node[above] {$x_2$};
+	\foreach \t in {-2,-1,1,2} {
+		\draw (\t,0) -- (\t,-0.08) node[below] {\scriptsize $\t$};
+		\draw (0,\t) -- (-0.08,\t) node[left] {\scriptsize $\t$};
+	}
+}
 
 \title{Gaussian Process}
 \author{Thang Le}
@@ -20,17 +41,28 @@
 \maketitle
 
 \section{Gaussian distribution}
-Gaussian distribution, called Normal distribution, is a continuous probability distributions that describes how the possible value of random variable are distributed.
+\label{sec:gaussian}
+The Gaussian distribution, also called the normal distribution, is a continuous probability distribution that describes how the possible values of a random variable are spread around a central value.
 
-Let consider an example:
+We write
 
 \begin{equation}
 	X \sim \mathcal{N}(\mu, \sigma^2)
+	\label{eq:gaussian}
 \end{equation}
 
-Where $X$ is random variable, $\mathcal{N}$ denotes Gaussian distribution, $\mu$ represents mean of variables, $\sigma$ depicts standard deviation, $\sigma^2$ show variance. An example of normal distribution showed in Fig.~\ref{fig:standard-normal-distribution}.
+where $X$ is a random variable, $\mathcal{N}$ denotes the Gaussian distribution, $\mu$ is the mean, $\sigma$ is the standard deviation and $\sigma^2$ is the variance. Its probability density function (PDF) is
 
-\begin{figure}[h]
+\begin{equation}
+	p(x) = \frac{1}{\sigma\sqrt{2\pi}} \exp\!\left( -\frac{(x-\mu)^2}{2\sigma^2} \right).
+	\label{eq:gaussian-pdf}
+\end{equation}
+
+The mean $\mu$ sets the location of the peak, and $\sigma$ sets the width of the bell curve. The special case $\mu = 0$, $\sigma = 1$ is called the \emph{standard normal distribution}, shown in Fig.~\ref{fig:standard-normal-distribution}. About $68.3\%$ of the probability mass lies within one standard deviation of the mean, $95.4\%$ within $2\sigma$ and $99.7\%$ within $3\sigma$.
+
+To build intuition for Eq.~\eqref{eq:gaussian-pdf}, open the \interactive{interactive version of Fig.~\ref*{fig:standard-normal-distribution}} and move the sliders for $\mu$ and $\sigma$. Changing $\mu$ only shifts the curve. Changing $\sigma$ widens or narrows it, and because the area under $p(x)$ is always $1$, a wider curve is also lower: the peak height is $p(\mu) = 1/(\sigma\sqrt{2\pi})$.
+
+\begin{figure}
   \centering
   \begin{tikzpicture}[
       x=1.5cm, y=10cm,                      % 1 unit in x = 1.5 cm, 1 unit in y = 10 cm
@@ -59,10 +91,234 @@ Where $X$ is random variable, $\mathcal{N}$ denotes Gaussian distribution, $\mu$
     \foreach \v in {0.1,0.2,0.3,0.4}
       \draw (-4,\v) -- (-4.07,\v) node[left] {\small $\v$};
   \end{tikzpicture}
-  \caption{Standard normal distribution}
+  \caption{Standard normal distribution $\mathcal{N}(0,1)$. }
   \label{fig:standard-normal-distribution}
 \end{figure}
 
-Consider an example: if we have $X \sim \mathcal{N}(10,0.2^2)$
-This means that; $\mu = 10; \sigma = 0.2; \sigma^2=0.04$
+\paragraph{Example.} Let $X \sim \mathcal{N}(10, 0.2^2)$. Then
+\[
+	\mu = 10, \qquad \sigma = 0.2, \qquad \sigma^2 = 0.04 .
+\]
+So about $68.3\%$ of the samples of $X$ fall in $[9.8,\ 10.2]$ and about $95.4\%$ fall in $[9.6,\ 10.4]$.
+
+\section{Multivariate Gaussian distribution}
+\label{sec:mvn}
+Section~\ref{sec:gaussian} describes \emph{one} random variable. Often we care about several random variables at once, and they are not independent. For example, the temperature at 9:00 and at 9:05 are both uncertain, but if one is high the other is very likely high too. The multivariate Gaussian describes such a group of variables together, including how they move together.
+
+\subsection{Definition}
+Stack $n$ random variables into a vector $\bm{x} = (x_1, \dots, x_n)^\top \in \mathbb{R}^n$. We write
+
+\begin{equation}
+	\bm{x} \sim \mathcal{N}(\bm{\mu}, \bm{\Sigma})
+	\label{eq:mvn}
+\end{equation}
+
+where $\bm{\mu} \in \mathbb{R}^n$ is the \emph{mean vector} and $\bm{\Sigma} \in \mathbb{R}^{n \times n}$ is the \emph{covariance matrix}. The PDF is
+
+\begin{equation}
+	p(\bm{x}) = \frac{1}{(2\pi)^{n/2}\, |\bm{\Sigma}|^{1/2}}
+	\exp\!\left( -\frac{1}{2} (\bm{x}-\bm{\mu})^\top \bm{\Sigma}^{-1} (\bm{x}-\bm{\mu}) \right),
+	\label{eq:mvn-pdf}
+\end{equation}
+
+where $|\bm{\Sigma}|$ is the determinant of $\bm{\Sigma}$. For $n = 1$ we have $\bm{\Sigma} = \sigma^2$, and Eq.~\eqref{eq:mvn-pdf} becomes exactly Eq.~\eqref{eq:gaussian-pdf}.
+
+\subsection{The covariance matrix}
+The entries of $\bm{\Sigma}$ are
+
+\begin{equation}
+	\Sigma_{ij} = \operatorname{Cov}(x_i, x_j) = \mathbb{E}\big[(x_i - \mu_i)(x_j - \mu_j)\big].
+	\label{eq:cov}
+\end{equation}
+
+\begin{itemize}
+	\item The \textbf{diagonal} entries are the variances: $\Sigma_{ii} = \operatorname{Var}(x_i) = \sigma_i^2$.
+	\item The \textbf{off-diagonal} entries say how two variables move together. $\Sigma_{ij} > 0$: when $x_i$ is above its mean, $x_j$ tends to be above its mean too. $\Sigma_{ij} < 0$: the opposite. $\Sigma_{ij} = 0$: no linear relation.
+	\item $\bm{\Sigma}$ is \textbf{symmetric} ($\Sigma_{ij} = \Sigma_{ji}$) and \textbf{positive definite} ($\bm{v}^\top \bm{\Sigma} \bm{v} > 0$ for every $\bm{v} \neq \bm{0}$). Positive definiteness is what makes $\bm{\Sigma}^{-1}$ and $|\bm{\Sigma}|^{1/2}$ in Eq.~\eqref{eq:mvn-pdf} well defined. It will matter again when we build kernel matrices and use the Cholesky decomposition.
+\end{itemize}
+
+\subsection{The two-dimensional case}
+For $n = 2$ it is convenient to write the covariance with the \emph{correlation coefficient} $\rho \in [-1, 1]$:
+
+\begin{equation}
+	\begin{pmatrix} x_1 \\ x_2 \end{pmatrix}
+	\sim \mathcal{N}\!\left(
+	\begin{pmatrix} \mu_1 \\ \mu_2 \end{pmatrix},
+	\begin{pmatrix} \sigma_1^2 & \rho\,\sigma_1\sigma_2 \\ \rho\,\sigma_1\sigma_2 & \sigma_2^2 \end{pmatrix}
+	\right).
+	\label{eq:bvn}
+\end{equation}
+
+The points with equal density, i.e.\ the contour lines of $p(\bm{x})$, are ellipses centred at $\bm{\mu}$ (Fig.~\ref{fig:bivariate}).
+\begin{itemize}
+	\item $\rho = 0$, $\sigma_1 = \sigma_2$: circles. Knowing $x_1$ tells us nothing about $x_2$.
+	\item $\rho > 0$: ellipses tilted along the line $x_2 = x_1$. A large $x_1$ usually comes with a large $x_2$.
+	\item $\rho \to 1$: the ellipses become very thin. $x_2$ is almost fully determined by $x_1$.
+\end{itemize}
+
+\begin{figure}
+	\centering
+	\begin{tikzpicture}[scale=0.75]
+		\contours{0}
+		\node at (0,-3.7) {(a) $\rho = 0$};
+	\end{tikzpicture}
+	\hspace{1.5cm}
+	\begin{tikzpicture}[scale=0.75]
+		\contours{0.8}
+		\draw[dashed, gray] (-2.6,-2.6) -- (2.6,2.6);
+		\node at (0,-3.7) {(b) $\rho = 0.8$};
+	\end{tikzpicture}
+	\caption{Contour lines of a bivariate Gaussian with $\bm{\mu} = \bm{0}$ and $\sigma_1 = \sigma_2 = 1$. The inner ellipse contains $39.3\%$ of the probability mass, the outer one $86.5\%$.%
+		\protect\footnotemark}
+	\label{fig:bivariate}
+\end{figure}
+\footnotetext{In $n$ dimensions the ``$1\sigma$ region'' holds less mass than the $68.3\%$ of Section~\ref{sec:gaussian}, because a sample has to be close to the mean in every direction at once. In 2D, the ellipse at Mahalanobis distance $c$ contains $1 - e^{-c^2/2}$ of the mass.}
+
+Use the \interactive{interactive version of Fig.~\ref*{fig:bivariate}} to change $\sigma_1$, $\sigma_2$ and $\rho$, and to draw random samples. Notice how the cloud of samples stretches along the tilted ellipse as $\rho$ grows.
+
+\subsection{Marginals}
+Each single component of a multivariate Gaussian is itself a 1D Gaussian:
+
+\begin{equation}
+	x_i \sim \mathcal{N}(\mu_i, \Sigma_{ii}).
+	\label{eq:marginal}
+\end{equation}
+
+We simply read off its entry of $\bm{\mu}$ and its diagonal entry of $\bm{\Sigma}$, and ignore the rest. In Fig.~\ref{fig:bivariate}, both panels have exactly the same marginals $x_1 \sim \mathcal{N}(0,1)$ and $x_2 \sim \mathcal{N}(0,1)$. The only difference between them is the correlation, which no single marginal can show.
+
+\paragraph{Example.} Let
+\[
+	\bm{x} \sim \mathcal{N}\!\left(
+	\begin{pmatrix} 0 \\ 0 \end{pmatrix},
+	\begin{pmatrix} 1 & 0.8 \\ 0.8 & 1 \end{pmatrix}
+	\right),
+\]
+which is panel~(b) of Fig.~\ref{fig:bivariate}. Then $\sigma_1 = \sigma_2 = 1$, $\operatorname{Cov}(x_1, x_2) = 0.8$ and $\rho = 0.8 / (1 \cdot 1) = 0.8$. On its own, $x_1 \sim \mathcal{N}(0, 1)$, so before we see anything, $x_1$ lies in $[-1, 1]$ with probability $68.3\%$.
+
+Now suppose we \emph{observe} $x_2 = 1$. Looking at panel~(b), the possible values of $x_1$ are no longer spread over $[-1, 1]$ around $0$: they are pushed towards $1$ and squeezed into a narrower range. How much exactly is answered in Section~\ref{sec:conditioning}. This is the whole idea of a Gaussian process in miniature: \emph{observing one variable updates our belief about the variables correlated with it.}
+
+\section{Conditioning a Gaussian}
+\label{sec:conditioning}
+Section~\ref{sec:mvn} ended with a question: if $x_1$ and $x_2$ are jointly Gaussian and we observe $x_2$, what do we now believe about $x_1$? This section gives the exact answer. It is the most important formula in these notes, because \emph{prediction with a Gaussian process is nothing more than this formula}.
+
+\subsection{Partitioning the vector}
+Split $\bm{x}$ into two blocks: $\bm{x}_1$, the part we want to know, and $\bm{x}_2$, the part we observe. Split $\bm{\mu}$ and $\bm{\Sigma}$ in the same way:
+
+\begin{equation}
+	\begin{pmatrix} \bm{x}_1 \\ \bm{x}_2 \end{pmatrix}
+	\sim \mathcal{N}\!\left(
+	\begin{pmatrix} \bm{\mu}_1 \\ \bm{\mu}_2 \end{pmatrix},
+	\begin{pmatrix} \bm{\Sigma}_{11} & \bm{\Sigma}_{12} \\ \bm{\Sigma}_{21} & \bm{\Sigma}_{22} \end{pmatrix}
+	\right).
+	\label{eq:partition}
+\end{equation}
+
+Here $\bm{\Sigma}_{11}$ and $\bm{\Sigma}_{22}$ are the covariances \emph{within} each block, and $\bm{\Sigma}_{12} = \bm{\Sigma}_{21}^\top$ holds the covariances \emph{between} the blocks. Each block can contain one or many variables.
+
+\subsection{The conditioning formula}
+Given the observed value $\bm{x}_2$, the remaining block is again Gaussian:
+
+\begin{equation}
+	\bm{x}_1 \mid \bm{x}_2 \sim \mathcal{N}(\bm{\mu}_{1|2},\ \bm{\Sigma}_{1|2})
+	\label{eq:cond}
+\end{equation}
+
+with
+
+\begin{align}
+	\bm{\mu}_{1|2}    &= \bm{\mu}_1 + \bm{\Sigma}_{12}\,\bm{\Sigma}_{22}^{-1}\,(\bm{x}_2 - \bm{\mu}_2), \label{eq:cond-mean} \\
+	\bm{\Sigma}_{1|2} &= \bm{\Sigma}_{11} - \bm{\Sigma}_{12}\,\bm{\Sigma}_{22}^{-1}\,\bm{\Sigma}_{21}. \label{eq:cond-cov}
+\end{align}
+
+We do not prove it here: the proof is a (long) exercise in completing the square inside the exponent of Eq.~\eqref{eq:mvn-pdf}. See Rasmussen \& Williams, \emph{Gaussian Processes for Machine Learning}, Appendix~A.2, Eq.~(A.6).
+
+\paragraph{Reading the mean, Eq.~\eqref{eq:cond-mean}.}
+\begin{itemize}
+	\item Start from the old guess $\bm{\mu}_1$.
+	\item $(\bm{x}_2 - \bm{\mu}_2)$ is the \emph{surprise}: how far the observation is from what we expected.
+	\item $\bm{\Sigma}_{12}\bm{\Sigma}_{22}^{-1}$ says how much of that surprise to pass on to $\bm{x}_1$. If $\bm{\Sigma}_{12} = \bm{0}$ (no correlation), nothing is passed on and the guess for $\bm{x}_1$ does not move.
+\end{itemize}
+
+\paragraph{Reading the covariance, Eq.~\eqref{eq:cond-cov}.}
+\begin{itemize}
+	\item Start from the old uncertainty $\bm{\Sigma}_{11}$ and \emph{subtract} something. The subtracted term is never negative,\footnote{$\bm{\Sigma}_{12}\bm{\Sigma}_{22}^{-1}\bm{\Sigma}_{21}$ is positive semi-definite because $\bm{\Sigma}_{22}^{-1}$ is positive definite.} so observing data can only reduce uncertainty, never increase it.
+	\item The more correlated the blocks are, the more is subtracted.
+	\item The observed \emph{value} $\bm{x}_2$ does not appear. The new uncertainty depends only on \emph{which} variables we observed, not on what we saw. For a GP this will mean: the uncertainty of a prediction depends only on \emph{where} we have measured, not on the measured values.
+\end{itemize}
+
+\subsection{The two-dimensional case}
+For the bivariate Gaussian of Eq.~\eqref{eq:bvn}, every block is a single number: $\bm{\Sigma}_{11} = \sigma_1^2$, $\bm{\Sigma}_{22} = \sigma_2^2$ and $\bm{\Sigma}_{12} = \rho\,\sigma_1\sigma_2$. Then Eqs.~\eqref{eq:cond-mean} and~\eqref{eq:cond-cov} become
+
+\begin{align}
+	\mu_{1|2}      &= \mu_1 + \rho\,\frac{\sigma_1}{\sigma_2}\,(x_2 - \mu_2), \label{eq:cond-mean-2d} \\
+	\sigma_{1|2}^2 &= \sigma_1^2\,(1 - \rho^2). \label{eq:cond-var-2d}
+\end{align}
+
+Eq.~\eqref{eq:cond-var-2d} makes the role of $\rho$ clear. With $\rho = 0$ the variance stays $\sigma_1^2$: we learned nothing. With $\rho = \pm 1$ it drops to $0$: $x_2$ determines $x_1$ exactly.
+
+\paragraph{Example (continued).} Take the example of Section~\ref{sec:mvn}: $\mu_1 = \mu_2 = 0$, $\sigma_1 = \sigma_2 = 1$, $\rho = 0.8$, and we observe $x_2 = 1$. Then
+\[
+	\mu_{1|2} = 0 + 0.8 \cdot \frac{1}{1} \cdot (1 - 0) = 0.8,
+	\qquad
+	\sigma_{1|2}^2 = 1 \cdot (1 - 0.8^2) = 0.36,
+	\qquad
+	\sigma_{1|2} = 0.6,
+\]
+so
+\[
+	x_1 \mid x_2 = 1 \;\sim\; \mathcal{N}(0.8,\ 0.6^2).
+\]
+Before the observation, the $68.3\%$ interval for $x_1$ was $[-1, 1]$. After it, the interval is $[0.2,\ 1.4]$: it has moved towards the observation and is $40\%$ narrower. Fig.~\ref{fig:conditioning} shows this geometrically. Conditioning on $x_2 = 1$ means taking the horizontal slice of the 2D density at $x_2 = 1$ and rescaling it so that its area is $1$; that slice is exactly the Gaussian $\mathcal{N}(0.8, 0.6^2)$.
+
+\begin{figure}
+	\centering
+	\begin{tikzpicture}[scale=0.75]
+		\contours{0.8}
+		% observed slice x_2 = 1
+		\draw[orange, thick] (-3,1) node[left] {\small $x_2 = 1$} -- (3,1);
+		% conditional mean and 68% interval on the slice
+		\draw[orange!80!black, line width=2pt] (0.2,1) -- (1.4,1);
+		\fill[orange!80!black] (0.8,1) circle (2.5pt);
+		\node at (0,-3.7) {(a) joint density, sliced at $x_2 = 1$};
+	\end{tikzpicture}
+	\hspace{1cm}
+	\begin{tikzpicture}[
+			x=0.75cm, y=5cm,
+			declare function={gauss(\x,\m,\s) = 1/(\s*sqrt(2*pi))*exp(-((\x-\m)^2)/(2*\s^2));}
+		]
+		% conditional 68% interval
+		\fill[orange!25, domain=0.2:1.4, samples=60]
+			(0.2,0) -- plot (\x, {gauss(\x,0.8,0.6)}) -- (1.4,0) -- cycle;
+		% prior marginal and conditional
+		\draw[dashed, blue, thick, domain=-3:3, samples=150] plot (\x, {gauss(\x,0,1)});
+		\draw[orange!80!black, thick, domain=-3:3, samples=150] plot (\x, {gauss(\x,0.8,0.6)});
+		% axes
+		\draw[->] (-3,0) -- (3.2,0) node[right] {$x_1$};
+		\draw[->] (-3,0) -- (-3,0.78) node[above] {$p(x_1)$};
+		\foreach \t in {-2,-1,0,1,2}
+			\draw (\t,0) -- (\t,-0.016) node[below] {\scriptsize $\t$};
+		\draw[densely dotted] (0.8,0) -- (0.8,{gauss(0.8,0.8,0.6)});
+		% legend
+		\draw[dashed, blue, thick] (2.0,0.42) -- (2.6,0.42) node[right, black] {\scriptsize before: $\mathcal{N}(0,1)$};
+		\draw[orange!80!black, thick] (2.0,0.34) -- (2.6,0.34) node[right, black] {\scriptsize after: $\mathcal{N}(0.8,0.6^2)$};
+		\node at (0,-0.15) {(b) belief about $x_1$};
+	\end{tikzpicture}
+	\caption{Conditioning the example of Section~\ref{sec:mvn} ($\rho = 0.8$) on the observation $x_2 = 1$. (a)~The slice of the joint density at $x_2 = 1$. The dot is the conditional mean $\mu_{1|2} = 0.8$ and the thick segment is the $68.3\%$ interval $[0.2, 1.4]$. (b)~The belief about $x_1$ before the observation (the marginal, Eq.~\eqref{eq:marginal}) and after it (Eq.~\eqref{eq:cond}).}
+	\label{fig:conditioning}
+\end{figure}
+
+In the \interactive{interactive version of Fig.~\ref*{fig:conditioning}} you can move the observed value $x_2$ and the correlation $\rho$. Notice that moving $x_2$ shifts the orange curve but never changes its width, exactly as Eq.~\eqref{eq:cond-var-2d} says.
+
+\subsection{Why this matters for Gaussian processes}
+Imagine $\bm{x}_2$ are the values of an unknown function $f$ that we have already measured, and $\bm{x}_1$ are the values of $f$ at points where we have not measured. If we can say how correlated the values of $f$ at any two points are, then Eqs.~\eqref{eq:cond-mean} and~\eqref{eq:cond-cov} immediately give a prediction (the mean) and its uncertainty (the variance) at every unmeasured point. The next sections make this precise: the next one turns vectors into functions, and the kernel provides the correlations $\bm{\Sigma}_{12}$, $\bm{\Sigma}_{22}$.
+
+% ---------------------------------------------------------------------------
+% Roadmap (uncomment one section at a time as we write it)
+% ---------------------------------------------------------------------------
+% \section{From vectors to functions}            % f ~ GP(m, k)
+% \section{Kernels}                              % RBF, length scale, signal variance -> src/kernels.py
+% \section{GP prior}                             % sampling random functions
+% \section{GP posterior}                         % noise-free, noisy, Cholesky (R&W Alg. 2.1) -> src/gp.py
+% \section{Hyperparameters}                      % (optional) marginal likelihood
+
 \end{document}

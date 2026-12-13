@@ -29,28 +29,28 @@ def expected_improvement(mu, sigma, f_best, xi=0.01):
     # ----------------------------------------------------------------------
     # Step 1: Compute improvement = f_best - mu - xi
     # ----------------------------------------------------------------------
-    # TODO
+    improvement = f_best - mu - xi
 
     # ----------------------------------------------------------------------
     # Step 2: Avoid dividing by 0: sigma = np.maximum(sigma, 1e-12)
     # ----------------------------------------------------------------------
-    # TODO
+    sigma = np.maximum(sigma, 1e-12)
 
     # ----------------------------------------------------------------------
     # Step 3: z = improvement / sigma
     # ----------------------------------------------------------------------
-    # TODO
+    z = improvement / sigma
 
     # ----------------------------------------------------------------------
     # Step 4: EI = improvement * norm.cdf(z) + sigma * norm.pdf(z)
     # ----------------------------------------------------------------------
-    # TODO
+    ei = improvement * norm.cdf(z) + sigma * norm.pdf(z)
 
     # ----------------------------------------------------------------------
     # Step 5: EI must not be negative -> np.maximum(ei, 0.0)
     # ----------------------------------------------------------------------
-    # return ei
-    raise NotImplementedError
+    ei = np.maximum(ei, 0.0)
+    return ei
 
 
 def lower_confidence_bound(mu, sigma, kappa=2.0):
@@ -59,8 +59,7 @@ def lower_confidence_bound(mu, sigma, kappa=2.0):
     We pick the point with the SMALLEST LCB.
     To reuse the "pick the LARGEST acquisition" code, return -LCB.
     """
-    # TODO: return -(mu - kappa * sigma)
-    raise NotImplementedError
+    return -(mu - kappa * sigma)
 
 
 def propose_next_point(gp, f_best, lb, ub, n_candidates=10000, rng=None):
@@ -78,23 +77,26 @@ def propose_next_point(gp, f_best, lb, ub, n_candidates=10000, rng=None):
     # Step 1: Generate n_candidates random points in [lb, ub]
     #   Hint: rng.uniform(lb, ub, size=(n_candidates, d))
     # ----------------------------------------------------------------------
-    # TODO
+    if rng is None:
+        rng = np.random.default_rng()
+    d = len(lb)
+    candidates = rng.uniform(lb, ub, size=(n_candidates, d))
 
     # ----------------------------------------------------------------------
     # Step 2: Predict mu, sigma at the candidates with the GP
     # ----------------------------------------------------------------------
-    # TODO
+    mu, sigma = gp.predict(candidates)
 
     # ----------------------------------------------------------------------
     # Step 3: Compute EI for all candidates
     # ----------------------------------------------------------------------
-    # TODO
+    ei = expected_improvement(mu, sigma, f_best)
 
     # ----------------------------------------------------------------------
     # Step 4: Pick the candidate with the largest EI (np.argmax), return (d,)
     # ----------------------------------------------------------------------
-    # return x_next
-    raise NotImplementedError
+    x_next = candidates[np.argmax(ei)]
+    return x_next
 
 
 if __name__ == "__main__":
@@ -104,4 +106,8 @@ if __name__ == "__main__":
     ei = expected_improvement(mu, sigma, f_best=0.5)
     print("EI:", ei)
     # Think: which point has the largest EI? Why?
+    # Answer: point 1. Same mu as point 0, but much larger sigma, so there is a
+    # real chance its true value is far below f_best. Point 2 has mu above f_best
+    # and a small sigma, so it almost surely will not improve.
     assert ei[1] > ei[0] > ei[2]
+    print("acquisition.py: all checks passed")
