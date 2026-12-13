@@ -14,3 +14,10 @@ dependencies = [
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "optuna>=5.1.0",
+    "scikit-optimize>=0.10.2",
+]

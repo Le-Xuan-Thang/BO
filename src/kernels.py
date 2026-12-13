@@ -1,14 +1,12 @@
-# TODO (fix): unused import, delete the line below
-from sys import displayhook
-
 import numpy as np
+from scipy.spatial.distance import cdist
 
 # Step 1: RBF Kernel function
 
 
 def rbf_kernel(x1, x2, length_scale=1.0, signal_variance=1.0):
 
-    # Step 1: calculate squared Eculidean distance
+    # Step 1: calculate squared Euclidean distance
     dist_sq = np.sum((x1 - x2) ** 2)
 
     # Step 2: covariance
@@ -17,26 +15,16 @@ def rbf_kernel(x1, x2, length_scale=1.0, signal_variance=1.0):
 
 
 def kernel_matrix(X1, X2, length_scale=1.0, signal_variance=1.0):
+    """
+    Covariance between every row of X1 (n1, d) and every row of X2 (n2, d).
+    Returns K (n1, n2) with K[i, j] = rbf_kernel(X1[i], X2[j]).
+    """
+    # Step 1: squared Euclidean distance of all pairs at once, shape (n1, n2).
+    #   Same result as two for loops calling rbf_kernel, but much faster.
+    dist_sq = cdist(X1, X2, "sqeuclidean")
 
-    # get the dimension of the solution
-    n1 = X1.shape[0]
-    n2 = X2.shape[0]
-
-    # initial the K
-    K = np.zeros((n1, n2))
-
-    # evaluate all pairs
-    for i in range(n1):
-        for j in range(n2):
-            # TODO (optimize, later): remove the two for loops, use
-            #   scipy.spatial.distance.cdist(X1, X2, "sqeuclidean")
-            K[i, j] = rbf_kernel(
-                X1[i, :],
-                X2[j, :],
-                length_scale=length_scale,
-                signal_variance=signal_variance,
-            )
-
+    # Step 2: apply the RBF formula element-wise
+    K = signal_variance * np.exp(-dist_sq / (2 * length_scale**2))
     return K
 
 
@@ -52,3 +40,8 @@ if __name__ == "__main__":
     assert K.shape == (3, 3)
     assert np.allclose(K, K.T)
     assert np.allclose(np.diag(K), 1.0)
+
+    # the fast version must agree with the slow, one-pair-at-a-time version
+    K_loop = np.array([[rbf_kernel(a, b) for b in X] for a in X])
+    assert np.allclose(K, K_loop)
+    print("kernels.py: all checks passed")
