@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaussian Process — interactive companion</title>
+<style>
+  :root { --bg:#fbfbf9; --fg:#1d2127; --muted:#626a75; --card:#fff; --line:#dfe1e4;
+          --accent:#2f5fd0; --fill1:rgba(47,95,208,.28); --fill2:rgba(47,95,208,.15); --fill3:rgba(47,95,208,.07);
+          --ref:#a3a9b3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161a; --fg:#e5e7ea; --muted:#9aa2ad; --card:#1c1f25; --line:#333842;
+            --accent:#7ba0ff; --fill1:rgba(123,160,255,.32); --fill2:rgba(123,160,255,.17); --fill3:rgba(123,160,255,.08);
+            --ref:#5d6470; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.65 system-ui, sans-serif; }
+  main { max-width:900px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:2rem; line-height:1.2; margin:0 0 8px; }
+  h2 { font-size:1.35rem; margin:40px 0 12px; padding-top:16px; border-top:1px solid var(--line); }
+  .sub { color:var(--muted); margin:0 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; margin:18px 0; }
+  .eq { text-align:center; font-family:"Latin Modern Math","STIX Two Math","Cambria Math",serif; font-size:1.15rem; margin:14px 0; }
+  .frac { display:inline-flex; flex-direction:column; vertical-align:middle; text-align:center; margin:0 3px; }
+  .frac > span:first-child { border-bottom:1px solid currentColor; padding:0 4px; }
+  i.m { font-family:"Latin Modern Math","STIX Two Math","Cambria Math",serif; }
+  .controls { display:grid; grid-template-columns:auto 1fr 4.5em; gap:10px 14px; align-items:center; margin-bottom:12px; }
+  .controls label { font-family:serif; font-style:italic; font-size:1.15rem; }
+  .controls output { font-variant-numeric:tabular-nums; text-align:right; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .row { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; margin:8px 0 4px; color:var(--muted); font-size:.95rem; }
+  .row button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); cursor:pointer; }
+  .row button:hover { border-color:var(--accent); }
+  svg { width:100%; height:auto; display:block; }
+  svg text { fill:var(--muted); font:12px system-ui, sans-serif; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:12px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+  .stat b { display:block; font-size:1.15rem; font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--muted); font-size:.85rem; }
+  .note { border-left:3px solid var(--accent); padding:4px 12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<h1>Gaussian Process</h1>
+<p class="sub">Interactive companion to <code>docs/gaussian-process.tex</code>. One section here per section there.</p>
+
+<h2 id="s1">1. Gaussian distribution</h2>
+<p>A random variable <i class="m">X</i> ~ 𝒩(<i class="m">μ</i>, <i class="m">σ</i>²) has the probability density</p>
+<div class="eq">
+  <i>p</i>(<i>x</i>) =
+  <span class="frac"><span>1</span><span><i>σ</i>√(2π)</span></span>
+  exp( − <span class="frac"><span>(<i>x</i> − <i>μ</i>)²</span><span>2<i>σ</i>²</span></span> )
+</div>
+<p>Move the sliders. The dashed grey curve is the standard normal 𝒩(0, 1) from Fig.&nbsp;1, kept as a reference.</p>
+
+<div class="card">
+  <div class="controls">
+    <label for="mu">μ</label>
+    <input id="mu" type="range" min="-3" max="3" step="0.1" value="0">
+    <output id="muOut">0.0</output>
+    <label for="sigma">σ</label>
+    <input id="sigma" type="range" min="0.4" max="2.5" step="0.05" value="1">
+    <output id="sigmaOut">1.00</output>
+  </div>
+  <div class="row">
+    Shade:
+    <label><input type="checkbox" class="band" value="3" checked> ±3σ</label>
+    <label><input type="checkbox" class="band" value="2" checked> ±2σ</label>
+    <label><input type="checkbox" class="band" value="1" checked> ±1σ</label>
+    <button id="reset">Reset to 𝒩(0, 1)</button>
+  </div>
+  <svg id="plot" viewBox="0 0 820 380" role="img" aria-label="Gaussian density plot"></svg>
+  <div class="stats">
+    <div class="stat"><b id="sVar">1.00</b><span>variance σ²</span></div>
+    <div class="stat"><b id="sPeak">0.399</b><span>peak height p(μ) = 1/(σ√2π)</span></div>
+    <div class="stat"><b id="int1">[−1.00, 1.00]</b><span>68.3% interval μ ± σ</span></div>
+    <div class="stat"><b id="int2">[−2.00, 2.00]</b><span>95.4% interval μ ± 2σ</span></div>
+  </div>
+</div>
+
+<p class="note"><b>What to notice.</b> Changing <i class="m">μ</i> only shifts the curve left or right. Its shape stays the same.
+Changing <i class="m">σ</i> stretches or squeezes it. The area under the curve is always 1, so a wider curve must also be lower: the peak height is 1/(<i class="m">σ</i>√2π).
+Small <i class="m">σ</i> means we are confident that <i class="m">X</i> is near <i class="m">μ</i>, and large <i class="m">σ</i> means we are unsure.
+The GP prediction later in these notes gives exactly this pair at every point <i class="m">x</i>*: a mean <i class="m">μ</i>(<i class="m">x</i>*) and an uncertainty <i class="m">σ</i>(<i class="m">x</i>*).</p>
+
+<p>The example from the notes is <i class="m">X</i> ~ 𝒩(10, 0.2²). Its curve is the one above with σ = 0.2, moved to 10: a very narrow spike, with 68.3% of the samples in [9.8, 10.2].</p>
+
+<h2 id="s2">2. Multivariate Gaussian distribution</h2>
+<p>Two variables (<i class="m">x</i>₁, <i class="m">x</i>₂) ~ 𝒩(<b>0</b>, <b>Σ</b>), where</p>
+<div class="eq" id="sigmaMat"></div>
+<p>The ellipses are contour lines of equal density. The dots are random samples. When you move a slider, the same underlying random numbers are reused, so you can watch the same cloud stretch and tilt.</p>
+
+<div class="card">
+  <div class="controls">
+    <label for="s1In">σ₁</label>
+    <input id="s1In" type="range" min="0.4" max="2" step="0.05" value="1">
+    <output id="s1Out">1.00</output>
+    <label for="s2In">σ₂</label>
+    <input id="s2In" type="range" min="0.4" max="2" step="0.05" value="1">
+    <output id="s2Out">1.00</output>
+    <label for="rhoIn">ρ</label>
+    <input id="rhoIn" type="range" min="-0.95" max="0.95" step="0.05" value="0.8">
+    <output id="rhoOut">0.80</output>
+  </div>
+  <div class="row">
+    <button id="resample">New samples</button>
+    <label><input type="checkbox" id="showPts" checked> show 400 samples</label>
+    <button id="exampleB">Example: panel (b), ρ = 0.8</button>
+    <button id="exampleA">Panel (a), ρ = 0</button>
+  </div>
+  <svg id="plot2" viewBox="0 0 460 460" role="img" aria-label="Bivariate Gaussian contour plot" style="max-width:460px;margin:0 auto"></svg>
+  <div class="stats">
+    <div class="stat"><b id="cov12">0.80</b><span>Cov(x₁, x₂) = ρ σ₁ σ₂</span></div>
+    <div class="stat"><b id="in1">–</b><span>samples inside inner ellipse (theory 39.3%)</span></div>
+    <div class="stat"><b id="in2">–</b><span>samples inside outer ellipse (theory 86.5%)</span></div>
+  </div>
+</div>
+
+<p class="note"><b>What to notice.</b> σ₁ and σ₂ only stretch the cloud along the axes. ρ is the only slider that tilts it.
+Push ρ close to ±1 and the cloud collapses onto a line, so knowing <i class="m">x</i>₂ almost fixes <i class="m">x</i>₁.
+Now look at the horizontal dashed line <i class="m">x</i>₂ = 1: the samples close to it have <i class="m">x</i>₁ around 0.8, not around 0, and spread over a narrower range.
+That is conditioning, the topic of Section 3.</p>
+
+<h2 id="s3">3. Conditioning a Gaussian</h2>
+<p>Same 2D Gaussian as above, with σ₁ = σ₂ = 1. We observe <i class="m">x</i>₂ and ask what we now believe about <i class="m">x</i>₁. For two variables the conditioning formula is</p>
+<div class="eq">
+  <i>μ</i><sub>1|2</sub> = <i>μ</i>₁ + <i>ρ</i> <span class="frac"><span><i>σ</i>₁</span><span><i>σ</i>₂</span></span> (<i>x</i>₂ − <i>μ</i>₂),
+  &nbsp;&nbsp;&nbsp;
+  <i>σ</i>²<sub>1|2</sub> = <i>σ</i>₁² (1 − <i>ρ</i>²)
+</div>
+
+<div class="card">
+  <div class="controls">
+    <label for="obsIn">x₂</label>
+    <input id="obsIn" type="range" min="-2.5" max="2.5" step="0.1" value="1">
+    <output id="obsOut">1.0</output>
+    <label for="rho3In">ρ</label>
+    <input id="rho3In" type="range" min="-0.95" max="0.95" step="0.05" value="0.8">
+    <output id="rho3Out">0.80</output>
+  </div>
+  <div class="row">
+    <button id="ex3">Example from the notes: x₂ = 1, ρ = 0.8</button>
+  </div>
+  <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;align-items:center">
+    <svg id="plot3a" viewBox="0 0 360 360" role="img" aria-label="Joint density with the observed slice"></svg>
+    <svg id="plot3b" viewBox="0 0 470 360" role="img" aria-label="Belief about x1 before and after the observation"></svg>
+  </div>
+  <div class="stats">
+    <div class="stat"><b id="cMu">0.80</b><span>conditional mean μ₁|₂</span></div>
+    <div class="stat"><b id="cSd">0.60</b><span>conditional std σ₁|₂</span></div>
+    <div class="stat"><b id="cInt">[0.20, 1.40]</b><span>68.3% interval after (before: [−1, 1])</span></div>
+    <div class="stat"><b id="cShrink">40%</b><span>narrower than before</span></div>
+  </div>
+</div>
+
+<p class="note"><b>What to notice.</b> Move <i class="m">x</i>₂ alone: the orange curve slides left and right, but its width stays the same.
+The new uncertainty depends only on <em>which</em> variable we observed, not on the value we saw.
+Now move ρ: at ρ = 0 the orange curve is the blue one, so we learned nothing. As |ρ| → 1 it becomes a spike, so <i class="m">x</i>₂ almost determines <i class="m">x</i>₁.
+With a negative ρ, a high <i class="m">x</i>₂ pushes <i class="m">x</i>₁ down.</p>
+
+</main>
+<script>
+const W = 820, H = 380, M = { l: 52, r: 16, t: 14, b: 44 };
+const XMIN = -6, XMAX = 6, YMAX = 1.05;
+const sx = x => M.l + (x - XMIN) / (XMAX - XMIN) * (W - M.l - M.r);
+const sy = y => H - M.b - y / YMAX * (H - M.t - M.b);
+const pdf = (x, m, s) => Math.exp(-((x - m) ** 2) / (2 * s * s)) / (s * Math.sqrt(2 * Math.PI));
+
+const $ = id => document.getElementById(id);
+const svg = $('plot');
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function curvePath(m, s, a = XMIN, b = XMAX, n = 400) {
+  let d = '';
+  for (let i = 0; i <= n; i++) {
+    const x = a + (b - a) * i / n;
+    d += (i ? 'L' : 'M') + sx(x).toFixed(2) + ',' + sy(pdf(x, m, s)).toFixed(2);
+  }
+  return d;
+}
+function areaPath(m, s, a, b) {
+  a = Math.max(a, XMIN); b = Math.min(b, XMAX);
+  if (a >= b) return '';
+  return curvePath(m, s, a, b, 200) + `L${sx(b)},${sy(0)}L${sx(a)},${sy(0)}Z`;
+}
+const fmt = v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
+
+function draw() {
+  const m = +$('mu').value, s = +$('sigma').value;
+  $('muOut').textContent = m.toFixed(1);
+  $('sigmaOut').textContent = s.toFixed(2);
+  $('sVar').textContent = (s * s).toFixed(2);
+  $('sPeak').textContent = pdf(m, m, s).toFixed(3);
+  $('int1').textContent = `[${fmt(m - s)}, ${fmt(m + s)}]`;
+  $('int2').textContent = `[${fmt(m - 2 * s)}, ${fmt(m + 2 * s)}]`;
+
+  const bands = [...document.querySelectorAll('.band')].filter(b => b.checked).map(b => +b.value);
+  const fills = { 1: '--fill1', 2: '--fill2', 3: '--fill3' };
+  const pct = { 1: '68.3%', 2: '95.4%', 3: '99.7%' };
+  let g = '';
+
+  // grid + y ticks
+  for (let v = 0; v <= 1.0001; v += 0.2) {
+    g += `<line x1="${M.l}" x2="${W - M.r}" y1="${sy(v)}" y2="${sy(v)}" stroke="${css('--line')}" stroke-width="1"/>`;
+    g += `<text x="${M.l - 8}" y="${sy(v) + 4}" text-anchor="end">${v.toFixed(1)}</text>`;
+  }
+  // x ticks
+  for (let x = XMIN; x <= XMAX; x++) {
+    g += `<line x1="${sx(x)}" x2="${sx(x)}" y1="${sy(0)}" y2="${sy(0) + 5}" stroke="${css('--muted')}"/>`;
+    g += `<text x="${sx(x)}" y="${sy(0) + 19}" text-anchor="middle">${x < 0 ? '−' + -x : x}</text>`;
+  }
+  g += `<text x="${W - M.r}" y="${H - 6}" text-anchor="end">x</text>`;
+  g += `<text x="${M.l + 6}" y="${M.t + 10}">p(x)</text>`;
+
+  // shaded bands, widest first
+  for (const k of [3, 2, 1]) if (bands.includes(k))
+    g += `<path d="${areaPath(m, s, m - k * s, m + k * s)}" fill="${css(fills[k])}"/>`;
+
+  // reference N(0,1)
+  g += `<path d="${curvePath(0, 1)}" fill="none" stroke="${css('--ref')}" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  // current curve
+  g += `<path d="${curvePath(m, s)}" fill="none" stroke="${css('--accent')}" stroke-width="2.5"/>`;
+
+  // mean line
+  const peak = pdf(m, m, s);
+  g += `<line x1="${sx(m)}" x2="${sx(m)}" y1="${sy(0)}" y2="${sy(peak)}" stroke="${css('--fg')}" stroke-dasharray="3 3"/>`;
+  g += `<text x="${sx(m)}" y="${sy(peak) - 8}" text-anchor="middle" style="fill:${css('--fg')}">μ = ${m.toFixed(1)}</text>`;
+
+  // sigma width arrow at the inflection height
+  const yi = pdf(m + s, m, s);
+  g += `<line x1="${sx(m)}" x2="${sx(m + s)}" y1="${sy(yi)}" y2="${sy(yi)}" stroke="${css('--fg')}" stroke-width="1.5" marker-end="url(#arr)"/>`;
+  g += `<text x="${(sx(m) + sx(m + s)) / 2}" y="${sy(yi) - 6}" text-anchor="middle" style="fill:${css('--fg')}">σ</text>`;
+
+  // band % labels
+  const smallest = Math.min(...bands);
+  if (bands.length) g += `<text x="${sx(m)}" y="${sy(0) - 10}" text-anchor="middle" style="fill:${css('--fg')};font-weight:600">${pct[smallest]}</text>`;
+
+  svg.innerHTML = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <path d="M0,0L10,5L0,10z" fill="${css('--fg')}"/></marker></defs>` + g;
+}
+
+['mu', 'sigma'].forEach(id => $(id).addEventListener('input', draw));
+document.querySelectorAll('.band').forEach(b => b.addEventListener('change', draw));
+$('reset').addEventListener('click', () => { $('mu').value = 0; $('sigma').value = 1; draw(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+draw();
+</script>
+
+<script>
+// ---------- Section 2: bivariate Gaussian ----------
+(() => {
+  const $ = id => document.getElementById(id);
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const S = 460, PAD = 30, LIM = 4.5;                       // square plot, axes from -LIM to LIM
+  const px = x => PAD + (x + LIM) / (2 * LIM) * (S - 2 * PAD);
+  const py = y => S - PAD - (y + LIM) / (2 * LIM) * (S - 2 * PAD);
+  const unit = (S - 2 * PAD) / (2 * LIM);                   // pixels per unit, same on both axes
+  const N = 400;
+
+  // standard normal pairs (z1, z2) via Box-Muller; reused while sliders move
+  let Z = [];
+  function resample() {
+    Z = Array.from({ length: N }, () => {
+      const u = 1 - Math.random(), v = Math.random(), r = Math.sqrt(-2 * Math.log(u));
+      return [r * Math.cos(2 * Math.PI * v), r * Math.sin(2 * Math.PI * v)];
+    });
+  }
+
+  function draw2() {
+    const s1 = +$('s1In').value, s2 = +$('s2In').value, rho = +$('rhoIn').value;
+    const a = s1 * s1, b = rho * s1 * s2, d = s2 * s2;
+    $('s1Out').textContent = s1.toFixed(2);
+    $('s2Out').textContent = s2.toFixed(2);
+    $('rhoOut').textContent = rho.toFixed(2);
+    $('cov12').textContent = b.toFixed(2);
+    $('sigmaMat').innerHTML =
+      `<b>Σ</b> = <span style="display:inline-grid;grid-template-columns:auto auto;gap:2px 18px;vertical-align:middle;
+        border-left:1.5px solid;border-right:1.5px solid;padding:2px 10px;border-radius:6px;font-variant-numeric:tabular-nums">
+        <span>${a.toFixed(2)}</span><span>${b.toFixed(2)}</span><span>${b.toFixed(2)}</span><span>${d.toFixed(2)}</span></span>`;
+
+    // eigen-decomposition of the 2x2 covariance -> ellipse axes and angle
+    const tr = (a + d) / 2, disc = Math.sqrt(((a - d) / 2) ** 2 + b * b);
+    const l1 = tr + disc, l2 = tr - disc;
+    const theta = 0.5 * Math.atan2(2 * b, a - d) * 180 / Math.PI;
+
+    let g = '';
+    // grid + ticks
+    for (let t = -4; t <= 4; t++) {
+      g += `<line x1="${px(t)}" x2="${px(t)}" y1="${py(-LIM)}" y2="${py(LIM)}" stroke="${css('--line')}"/>`;
+      g += `<line x1="${px(-LIM)}" x2="${px(LIM)}" y1="${py(t)}" y2="${py(t)}" stroke="${css('--line')}"/>`;
+      if (t && t % 2 === 0) {
+        g += `<text x="${px(t)}" y="${py(0) + 15}" text-anchor="middle">${t < 0 ? '−' + -t : t}</text>`;
+        g += `<text x="${px(0) - 6}" y="${py(t) + 4}" text-anchor="end">${t < 0 ? '−' + -t : t}</text>`;
+      }
+    }
+    g += `<line x1="${px(-LIM)}" x2="${px(LIM)}" y1="${py(0)}" y2="${py(0)}" stroke="${css('--muted')}"/>`;
+    g += `<line x1="${px(0)}" x2="${px(0)}" y1="${py(-LIM)}" y2="${py(LIM)}" stroke="${css('--muted')}"/>`;
+    g += `<text x="${px(LIM) - 2}" y="${py(0) - 6}" text-anchor="end">x₁</text>`;
+    g += `<text x="${px(0) + 6}" y="${py(LIM) + 12}">x₂</text>`;
+
+    // ellipses c = 2 (outer) and c = 1 (inner); SVG y points down, so rotate by -theta
+    for (const [c, f] of [[2, '--fill3'], [1, '--fill1']])
+      g += `<ellipse cx="${px(0)}" cy="${py(0)}" rx="${c * Math.sqrt(l1) * unit}" ry="${c * Math.sqrt(Math.max(l2, 1e-9)) * unit}"
+              transform="rotate(${-theta} ${px(0)} ${py(0)})" fill="${css(f)}" stroke="${css('--accent')}" stroke-width="1.5"/>`;
+
+    // the line x2 = 1 used in the example / Section 3 teaser
+    g += `<line x1="${px(-LIM)}" x2="${px(LIM)}" y1="${py(1)}" y2="${py(1)}" stroke="${css('--fg')}" stroke-dasharray="4 4" opacity=".6"/>`;
+    g += `<text x="${px(-LIM) + 4}" y="${py(1) - 5}" style="fill:${css('--fg')}">x₂ = 1</text>`;
+
+    // samples: x1 = s1 z1,  x2 = s2 (rho z1 + sqrt(1 - rho^2) z2)
+    let in1 = 0, in2 = 0;
+    const k = Math.sqrt(1 - rho * rho);
+    const showPts = $('showPts').checked;
+    for (const [z1, z2] of Z) {
+      const x1 = s1 * z1, x2 = s2 * (rho * z1 + k * z2);
+      const m2 = z1 * z1 + z2 * z2;                         // squared Mahalanobis distance
+      if (m2 <= 1) in1++;
+      if (m2 <= 4) in2++;
+      if (showPts && Math.abs(x1) < LIM && Math.abs(x2) < LIM)
+        g += `<circle cx="${px(x1).toFixed(1)}" cy="${py(x2).toFixed(1)}" r="2" fill="${css('--fg')}" opacity=".55"/>`;
+    }
+    $('in1').textContent = (100 * in1 / N).toFixed(1) + '%';
+    $('in2').textContent = (100 * in2 / N).toFixed(1) + '%';
+
+    $('plot2').innerHTML = g;
+  }
+
+  const set = (s1, s2, rho) => { $('s1In').value = s1; $('s2In').value = s2; $('rhoIn').value = rho; draw2(); };
+  ['s1In', 's2In', 'rhoIn', 'showPts'].forEach(id => $(id).addEventListener('input', draw2));
+  $('resample').addEventListener('click', () => { resample(); draw2(); });
+  $('exampleB').addEventListener('click', () => set(1, 1, 0.8));
+  $('exampleA').addEventListener('click', () => set(1, 1, 0));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw2);
+  resample(); draw2();
+})();
+</script>
+
+<script>
+// ---------- Section 3: conditioning ----------
+(() => {
+  const $ = id => document.getElementById(id);
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const pdf = (x, m, s) => Math.exp(-((x - m) ** 2) / (2 * s * s)) / (s * Math.sqrt(2 * Math.PI));
+  const fmt = v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
+
+  // left panel: square, axes -3.5..3.5
+  const A = 360, PA = 24, LA = 3.5;
+  const ax = x => PA + (x + LA) / (2 * LA) * (A - 2 * PA);
+  const ay = y => A - PA - (y + LA) / (2 * LA) * (A - 2 * PA);
+  const unitA = (A - 2 * PA) / (2 * LA);
+
+  // right panel: x in -3.5..3.5, y in 0..YB
+  const BW = 470, BH = 360, MB = { l: 40, r: 14, t: 14, b: 34 }, YB = 2.2;
+  const bx = x => MB.l + (x + LA) / (2 * LA) * (BW - MB.l - MB.r);
+  const by = y => BH - MB.b - Math.min(y, YB) / YB * (BH - MB.t - MB.b);
+
+  function curve(m, s) {
+    let d = '';
+    for (let i = 0; i <= 300; i++) {
+      const x = -LA + 2 * LA * i / 300;
+      d += (i ? 'L' : 'M') + bx(x).toFixed(1) + ',' + by(pdf(x, m, s)).toFixed(1);
+    }
+    return d;
+  }
+
+  function draw3() {
+    const x2 = +$('obsIn').value, rho = +$('rho3In').value;
+    const mu = rho * x2, sd = Math.sqrt(1 - rho * rho);
+    $('obsOut').textContent = x2.toFixed(1);
+    $('rho3Out').textContent = rho.toFixed(2);
+    $('cMu').textContent = fmt(mu);
+    $('cSd').textContent = sd.toFixed(2);
+    $('cInt').textContent = `[${fmt(mu - sd)}, ${fmt(mu + sd)}]`;
+    $('cShrink').textContent = Math.round(100 * (1 - sd)) + '%';
+    const acc = css('--accent'), fg = css('--fg'), line = css('--line'), muted = css('--muted'), obs = '#d9622b';
+
+    // ---- left: joint density with slice ----
+    let g = '';
+    g += `<line x1="${ax(-LA)}" x2="${ax(LA)}" y1="${ay(0)}" y2="${ay(0)}" stroke="${muted}"/>`;
+    g += `<line x1="${ax(0)}" x2="${ax(0)}" y1="${ay(-LA)}" y2="${ay(LA)}" stroke="${muted}"/>`;
+    g += `<text x="${ax(LA) - 2}" y="${ay(0) - 6}" text-anchor="end">x₁</text>`;
+    g += `<text x="${ax(0) + 6}" y="${ay(LA) + 12}">x₂</text>`;
+    const theta = rho >= 0 ? 45 : -45;                      // sigma1 = sigma2: axes always at ±45°
+    const l1 = 1 + Math.abs(rho), l2 = 1 - Math.abs(rho);
+    for (const [c, f] of [[2, '--fill3'], [1, '--fill1']])
+      g += `<ellipse cx="${ax(0)}" cy="${ay(0)}" rx="${c * Math.sqrt(l1) * unitA}" ry="${c * Math.sqrt(l2) * unitA}"
+              transform="rotate(${-theta} ${ax(0)} ${ay(0)})" fill="${css(f)}" stroke="${acc}" stroke-width="1.5"/>`;
+    g += `<line x1="${ax(-LA)}" x2="${ax(LA)}" y1="${ay(x2)}" y2="${ay(x2)}" stroke="${obs}" stroke-width="2"/>`;
+    g += `<text x="${ax(-LA) + 4}" y="${ay(x2) - 6}" style="fill:${obs}">x₂ = ${x2.toFixed(1)}</text>`;
+    g += `<line x1="${ax(mu - sd)}" x2="${ax(mu + sd)}" y1="${ay(x2)}" y2="${ay(x2)}" stroke="${obs}" stroke-width="6" stroke-linecap="round"/>`;
+    g += `<circle cx="${ax(mu)}" cy="${ay(x2)}" r="5" fill="${fg}"/>`;
+    $('plot3a').innerHTML = g;
+
+    // ---- right: before vs after ----
+    let h = '';
+    for (let v = 0; v <= 2; v += 0.5) {
+      h += `<line x1="${MB.l}" x2="${BW - MB.r}" y1="${by(v)}" y2="${by(v)}" stroke="${line}"/>`;
+      h += `<text x="${MB.l - 6}" y="${by(v) + 4}" text-anchor="end">${v.toFixed(1)}</text>`;
+    }
+    for (let t = -3; t <= 3; t++)
+      h += `<text x="${bx(t)}" y="${by(0) + 18}" text-anchor="middle">${t < 0 ? '−' + -t : t}</text>`;
+    h += `<text x="${BW - MB.r}" y="${BH - 4}" text-anchor="end">x₁</text>`;
+    // 68% band of the conditional
+    let band = `M${bx(mu - sd)},${by(0)}`;
+    for (let i = 0; i <= 60; i++) { const x = mu - sd + 2 * sd * i / 60; band += `L${bx(x)},${by(pdf(x, mu, sd))}`; }
+    h += `<path d="${band}L${bx(mu + sd)},${by(0)}Z" fill="${obs}" opacity=".22"/>`;
+    h += `<path d="${curve(0, 1)}" fill="none" stroke="${acc}" stroke-width="2" stroke-dasharray="6 4"/>`;
+    h += `<path d="${curve(mu, sd)}" fill="none" stroke="${obs}" stroke-width="2.5"/>`;
+    h += `<line x1="${bx(mu)}" x2="${bx(mu)}" y1="${by(0)}" y2="${by(pdf(mu, mu, sd))}" stroke="${fg}" stroke-dasharray="3 3"/>`;
+    // legend
+    h += `<line x1="${BW - 170}" x2="${BW - 145}" y1="${MB.t + 14}" y2="${MB.t + 14}" stroke="${acc}" stroke-width="2" stroke-dasharray="6 4"/>`;
+    h += `<text x="${BW - 140}" y="${MB.t + 18}">before: 𝒩(0, 1)</text>`;
+    h += `<line x1="${BW - 170}" x2="${BW - 145}" y1="${MB.t + 34}" y2="${MB.t + 34}" stroke="${obs}" stroke-width="2.5"/>`;
+    h += `<text x="${BW - 140}" y="${MB.t + 38}">after: 𝒩(${fmt(mu)}, ${sd.toFixed(2)}²)</text>`;
+    if (pdf(mu, mu, sd) > YB)
+      h += `<text x="${bx(mu) + 6}" y="${MB.t + 60}" style="fill:${obs}">peak ${pdf(mu, mu, sd).toFixed(1)} (clipped)</text>`;
+    $('plot3b').innerHTML = h;
+  }
+
+  ['obsIn', 'rho3In'].forEach(id => $(id).addEventListener('input', draw3));
+  $('ex3').addEventListener('click', () => { $('obsIn').value = 1; $('rho3In').value = 0.8; draw3(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw3);
+  draw3();
+})();
+</script>
+</body>
+</html>
